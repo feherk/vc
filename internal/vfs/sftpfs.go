@@ -38,18 +38,21 @@ func NewSFTPFS(cfg config.ServerConfig) (*SFTPFS, error) {
 	authMethods := []ssh.AuthMethod{}
 
 	// Private key authentication
-	if cfg.KeyPath != "" {
-		keyPath := ExpandKeyPath(cfg.KeyPath)
+	var signers []ssh.Signer
+	for _, k := range SplitKeyPaths(cfg.KeyPath) {
+		keyPath := ExpandKeyPath(k)
 		keyData, err := os.ReadFile(keyPath)
 		if err != nil {
 			return nil, fmt.Errorf("read key %s: %w", keyPath, err)
 		}
-		var signer ssh.Signer
-		signer, err = ssh.ParsePrivateKey(keyData)
+		signer, err := ssh.ParsePrivateKey(keyData)
 		if err != nil {
 			return nil, fmt.Errorf("parse key: %w", err)
 		}
-		authMethods = append(authMethods, ssh.PublicKeys(signer))
+		signers = append(signers, signer)
+	}
+	if len(signers) > 0 {
+		authMethods = append(authMethods, ssh.PublicKeys(signers...))
 	}
 
 	// Password authentication

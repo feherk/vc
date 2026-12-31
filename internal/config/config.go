@@ -19,7 +19,9 @@ type ServerConfig struct {
 	Port     int    `json:"port,omitempty"` // 0 = default (22/21)
 	User     string `json:"user"`
 	Password string `json:"password,omitempty"`
-	KeyPath  string `json:"key_path,omitempty"`
+	// KeyPath may list several keys separated by commas (e.g. one per
+	// security key); the app then asks which one to use when connecting.
+	KeyPath string `json:"key_path,omitempty"`
 	// SystemSSH connects via the system ssh binary (~/.ssh/config, agent,
 	// security keys). Also used automatically when the key is unusable directly.
 	SystemSSH bool `json:"system_ssh,omitempty"`
@@ -38,6 +40,9 @@ type Config struct {
 	Servers          []ServerConfig    `json:"servers,omitempty"`
 	QuickPaths       map[string]string `json:"quick_paths,omitempty"`
 	CopyPreserveMode bool              `json:"copy_preserve_mode"`
+	// LastKey is the key of the last successful SFTP connection; the key
+	// picker of servers with several keys preselects it.
+	LastKey string `json:"last_key,omitempty"`
 }
 
 // IsSeparator returns true if this server entry is a visual separator.

@@ -65,6 +65,8 @@ The built-in SSH client handles plain private keys and passwords. In every other
 
 While connecting, vc leaves the terminal to ssh so PIN, passphrase and touch prompts are visible; Ctrl+C cancels the connection only.
 
+**Several security keys:** Key Path may list more than one key, separated by commas — e.g. `id_yk, id_yk_backup`, one key file per YubiKey. vc then asks which key to use before it connects (arrows + Enter, or `1`/`2`); the key of the last successful connection is preselected, so with the same YubiKey plugged in it is a single Enter.
+
 ### Build from source
 
 ```bash

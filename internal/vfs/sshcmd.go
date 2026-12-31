@@ -39,10 +39,36 @@ func ExpandKeyPath(p string) string {
 	return p
 }
 
+// SplitKeyPaths splits a Key Path value into its keys. Several keys are
+// separated by commas or semicolons ("id_yk, id_yk_utazo"), e.g. one per
+// security key; the app asks which one to use before connecting.
+func SplitKeyPaths(s string) []string {
+	var keys []string
+	for _, k := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' }) {
+		if k = strings.TrimSpace(k); k != "" {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
+// KeyIndex returns the position of last among keys (compared as expanded
+// paths, so "id_yk" matches "~/.ssh/id_yk"), or 0 when it is not listed.
+func KeyIndex(keys []string, last string) int {
+	if last = ExpandKeyPath(last); last != "" {
+		for i, k := range keys {
+			if ExpandKeyPath(k) == last {
+				return i
+			}
+		}
+	}
+	return 0
+}
+
 // UsesSystemSSH reports whether the SFTP connection must go through the
 // system ssh binary instead of the built-in client: when explicitly requested,
 // when no credentials are given (so ~/.ssh/config and the agent decide), or
-// when the key cannot be used directly — hardware security keys (YubiKey,
+// when a key cannot be used directly — hardware security keys (YubiKey,
 // sk-ssh-ed25519) and passphrase-protected keys.
 func UsesSystemSSH(cfg config.ServerConfig) bool {
 	if cfg.Protocol != "sftp" {
@@ -51,15 +77,20 @@ func UsesSystemSSH(cfg config.ServerConfig) bool {
 	if cfg.SystemSSH || cfg.Via != "" {
 		return true
 	}
-	if cfg.KeyPath == "" {
+	keys := SplitKeyPaths(cfg.KeyPath)
+	if len(keys) == 0 {
 		return cfg.Password == ""
 	}
-	keyData, err := os.ReadFile(ExpandKeyPath(cfg.KeyPath))
-	if err != nil {
-		return false // the built-in client reports the read error
+	for _, k := range keys {
+		keyData, err := os.ReadFile(ExpandKeyPath(k))
+		if err != nil {
+			continue // the built-in client reports the read error
+		}
+		if _, err := ssh.ParsePrivateKey(keyData); err != nil {
+			return true
+		}
 	}
-	_, err = ssh.ParsePrivateKey(keyData)
-	return err != nil
+	return false
 }
 
 // findSSH prefers Homebrew's OpenSSH on macOS: Apple's build has no
@@ -131,8 +162,12 @@ func sshArgs(cfg config.ServerConfig) []string {
 		target = append(target, "-l", cfg.User)
 	}
 	args := []string{"-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30"}
-	if kp := ExpandKeyPath(cfg.KeyPath); kp != "" {
-		args = append(args, "-i", kp, "-o", "IdentitiesOnly=yes")
+	keys := SplitKeyPaths(cfg.KeyPath)
+	for _, k := range keys {
+		args = append(args, "-i", ExpandKeyPath(k))
+	}
+	if len(keys) > 0 {
+		args = append(args, "-o", "IdentitiesOnly=yes")
 	}
 	if cfg.Via == "" {
 		args = append(args, target...)

@@ -1636,7 +1636,44 @@ func (a *App) ShowServerDialog() {
 	showDialog()
 }
 
+// keyLabels returns what the key picker shows for each key: the file name,
+// or the key as given when two of them share a file name.
+func keyLabels(keys []string) []string {
+	labels := make([]string, len(keys))
+	seen := map[string]int{}
+	for i, k := range keys {
+		labels[i] = filepath.Base(vfs.ExpandKeyPath(k))
+		seen[labels[i]]++
+	}
+	for i, k := range keys {
+		if seen[labels[i]] > 1 {
+			labels[i] = k
+		}
+	}
+	return labels
+}
+
+// connectPanel connects the panel to the server. When the server lists
+// several keys (e.g. one per security key), it first asks which one to use;
+// the key of the last successful connection is preselected.
 func (a *App) connectPanel(p *panel.Panel, srv config.ServerConfig) {
+	keys := vfs.SplitKeyPaths(srv.KeyPath)
+	if srv.Protocol != "sftp" || len(keys) < 2 || a.ConnMgr.IsConnected(srv.Name) {
+		a.connectPanelWithKey(p, srv)
+		return
+	}
+	dialog.ShowKeyDialog(a.Pages, keyLabels(keys), vfs.KeyIndex(keys, config.Load().LastKey), func(idx int) {
+		a.closeDialog("keypick")
+		srv.KeyPath = keys[idx]
+		a.connectPanelWithKey(p, srv)
+	}, func() {
+		a.closeDialog("keypick")
+	})
+	a.ModalOpen = true
+	a.TviewApp.SetFocus(a.Pages)
+}
+
+func (a *App) connectPanelWithKey(p *panel.Panel, srv config.ServerConfig) {
 	// System ssh may prompt for a PIN, passphrase or security key touch on the
 	// terminal, so the TUI is suspended while it connects.
 	if vfs.UsesSystemSSH(srv) && !a.ConnMgr.IsConnected(srv.Name) {
@@ -1687,6 +1724,14 @@ func (a *App) finishConnect(p *panel.Panel, srv config.ServerConfig, fs vfs.File
 	p.ConnectedServer = srv.Name
 	p.Path = "/"
 	p.Refresh()
+
+	// Remember the key that worked: it is the default of the next key picker.
+	if keys := vfs.SplitKeyPaths(srv.KeyPath); srv.Protocol == "sftp" && len(keys) == 1 {
+		if cfg := config.Load(); cfg.LastKey != keys[0] {
+			cfg.LastKey = keys[0]
+			a.saveConfigWithServers(cfg)
+		}
+	}
 }
 
 func (a *App) disconnectPanel(p *panel.Panel) {
